@@ -1,0 +1,10 @@
+{
+    "name": "HR411 AI",
+    "short_name": "HR411",
+    "description": "Your AI HR Department",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#16233A",
+    "theme_color": "#0E6B63",
+    "icons": []
+}

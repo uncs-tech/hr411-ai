@@ -1,0 +1,21 @@
+# hr411.ai systemd service
+# Deploy: sudo cp hr411.service /etc/systemd/system/
+#         sudo systemctl daemon-reload
+#         sudo systemctl enable hr411
+#         sudo systemctl start hr411
+
+[Unit]
+Description=HR411 AI Platform
+After=network.target
+
+[Service]
+Type=exec
+User=uncs
+WorkingDirectory=/home/uncs/hr411-ai
+ExecStart=/home/uncs/hr411-ai/.venv/bin/gunicorn -k uvicorn.workers.UvicornWorker -w 2 -b 127.0.0.1:8411 hr411.app:app --timeout 120
+Restart=on-failure
+RestartSec=10
+Environment="PATH=/home/uncs/hr411-ai/.venv/bin:/usr/bin"
+
+[Install]
+WantedBy=multi-user.target
