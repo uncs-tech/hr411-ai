@@ -39,7 +39,7 @@ function closeLogin() {
 
 async function loginMicrosoft() {
     if (!msalInstance) {
-        showLoginError('Microsoft SSO is not configured yet. Contact your administrator.');
+        showLoginError('Enterprise SSO is being configured. Contact us at hrhelpforsmallbusiness.com to get set up.');
         return;
     }
     try {
@@ -47,12 +47,12 @@ async function loginMicrosoft() {
         await authenticateWithServer(result.idToken, 'azure_ad');
     } catch (err) {
         console.error('Microsoft login failed:', err);
-        showLoginError('Microsoft login failed. Please try again.');
+        showLoginError('Login failed. Please try again.');
     }
 }
 
 async function loginGoogle() {
-    showLoginError('Google Sign-In coming soon.');
+    showLoginError('Google sign-in is being configured. Contact us at hrhelpforsmallbusiness.com to get set up.');
 }
 
 async function authenticateWithServer(idToken, provider) {
