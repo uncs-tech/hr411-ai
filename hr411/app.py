@@ -206,31 +206,73 @@ async def get_session(request: Request):
 
 # ── Chat Routes ─────────────────────────────────────────────────────
 
+# WHY: Public mode CTA appended to every answer for unauthenticated users.
+# Logged-in users don't see this — their answers are already personalized.
+_PUBLIC_CTA = (
+    "\n\n---\n"
+    "**Want answers specific to your company?** "
+    "[Sign in](javascript:void(0)) to connect your business — "
+    "get personalized compliance monitoring, employee handbooks tailored to your state, "
+    "and leave management for your team. "
+    "[Learn more at hrhelpforsmallbusiness.com](https://hrhelpforsmallbusiness.com)"
+)
+
+
+async def _get_optional_session(request: Request) -> dict | None:
+    """Try to get session, return None if not authenticated (no error)."""
+    token = auth.extract_token(request)
+    if not token:
+        return None
+    return await auth.validate_session(token)
+
+
 @app.post("/api/chat/stream")
 async def chat_stream(req: ChatRequest, request: Request):
-    """Streaming chat endpoint — SSE events."""
-    session = await _require_session(request)
+    """Streaming chat endpoint — works for both public and authenticated users.
 
-    # Rate limit
-    if not _check_rate_limit(session["user_email"]):
+    Public (no auth): Generic HR answers from public law data. Compliance +
+    Policy agents only. CTA appended to every answer.
+
+    Authenticated: Personalized answers with tenant context. All agents
+    including Leave. No CTA.
+    """
+    session = await _get_optional_session(request)
+    is_public = session is None
+
+    # Rate limit — by IP for public, by email for authenticated
+    rate_key = request.client.host if is_public else session["user_email"]
+    if not _check_rate_limit(rate_key):
         raise HTTPException(status_code=429, detail="Rate limit exceeded. Try again in a minute.")
 
-    tenant_id = session["tenant_id"]
-    user_email = session["user_email"]
-    user_name = session["user_name"]
-    access_level = session["access_level"]
+    if is_public:
+        # Public mode — generic context, no tenant, no conversation persistence
+        tenant_id = ""
+        user_email = "public@hr411.ai"
+        user_name = "Guest"
+        access_level = 1
+        tenant_config = {
+            "tenant_name": "Public",
+            "state": "",
+            "employee_count": 0,
+            "industry": "general",
+        }
+        history = []
+        conv_id = None
+    else:
+        # Authenticated mode — full tenant context
+        tenant_id = session["tenant_id"]
+        user_email = session["user_email"]
+        user_name = session["user_name"]
+        access_level = session["access_level"]
+        tenant_config = await tenant_module.get_tenant_config(tenant_id)
 
-    # Get or create conversation
-    conv_id = req.conversation_id
-    if not conv_id:
-        conv = await conversations.create_conversation(tenant_id, user_email)
-        conv_id = conv["id"]
-
-    # Load conversation history
-    history = await conversations.get_history_for_chat(conv_id, tenant_id)
+        conv_id = req.conversation_id
+        if not conv_id:
+            conv = await conversations.create_conversation(tenant_id, user_email)
+            conv_id = conv["id"]
+        history = await conversations.get_history_for_chat(conv_id, tenant_id)
 
     # Route to specialist agent
-    tenant_config = await tenant_module.get_tenant_config(tenant_id)
     routing = await orchestrator.route(
         req.message,
         access_level=access_level,
@@ -238,9 +280,22 @@ async def chat_stream(req: ChatRequest, request: Request):
         tenant_config=tenant_config,
     )
 
+    # WHY: Public users don't get Leave agent — it needs tenant data
+    if is_public and routing["agent_name"] == "leave":
+        routing = {
+            "agent_name": "compliance",
+            "tools": orchestrator.get_agent("compliance").get_tools(access_level),
+            "agent_supplement": orchestrator.get_agent("compliance").get_system_prompt(),
+        }
+
     async def event_generator():
         final_answer = ""
         agent_name = routing["agent_name"]
+
+        # WHY: Tell public users the AI knows their context when logged in
+        if is_public:
+            import json as _json
+            yield f"data: {_json.dumps({'type': 'mode', 'mode': 'public'})}\n\n"
 
         async for event_str in stream_agentic_ask(
             req.message,
@@ -255,10 +310,18 @@ async def chat_stream(req: ChatRequest, request: Request):
             agent_name=agent_name,
             agent_supplement=routing["agent_supplement"],
         ):
-            yield event_str
-
-            # Capture answer from done event
-            if '"type": "done"' in event_str:
+            # Intercept the done event to append CTA for public users
+            if is_public and '"type": "done"' in event_str:
+                import json
+                try:
+                    data = json.loads(event_str.replace("data: ", "").strip())
+                    if data.get("answer"):
+                        data["answer"] += _PUBLIC_CTA
+                    event_str = f"data: {json.dumps(data)}\n\n"
+                    final_answer = data.get("answer", "")
+                except Exception:
+                    pass
+            elif '"type": "done"' in event_str:
                 import json
                 try:
                     data = json.loads(event_str.replace("data: ", "").strip())
@@ -266,8 +329,10 @@ async def chat_stream(req: ChatRequest, request: Request):
                 except Exception:
                     pass
 
-        # Save messages after streaming
-        if final_answer:
+            yield event_str
+
+        # Save messages only for authenticated users
+        if final_answer and not is_public and conv_id:
             await conversations.add_message(conv_id, tenant_id, "user", req.message)
             msg = await conversations.add_message(
                 conv_id, tenant_id, "assistant", final_answer,
@@ -275,11 +340,9 @@ async def chat_stream(req: ChatRequest, request: Request):
                 model_used=config.MODEL,
             )
 
-            # Auto-title on first message
             if not history:
                 await conversations.auto_title(conv_id, tenant_id, req.message)
 
-            # Emit conversation info
             import json
             yield f"data: {json.dumps({'type': 'message_saved', 'conversation_id': conv_id, 'message_id': str(msg.get('id', ''))})}\n\n"
 
@@ -289,7 +352,7 @@ async def chat_stream(req: ChatRequest, request: Request):
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",  # WHY: Disable nginx buffering for SSE
+            "X-Accel-Buffering": "no",
         },
     )
 

@@ -1,6 +1,7 @@
 /**
  * hr411.ai — Chat UI
- * Port of uncs.ai app.js adapted for HR domain.
+ * Public mode: no login required, generic HR answers.
+ * Authenticated mode: personalized answers with tenant context.
  */
 
 // ── State ──────────────────────────────────────────────────────────
@@ -9,6 +10,7 @@ let currentUser = null;
 let currentConvId = null;
 let conversations = [];
 let isStreaming = false;
+let isPublicMode = true;
 
 // ── MSAL Config ────────────────────────────────────────────────────
 let msalInstance = null;
@@ -27,9 +29,17 @@ function initMSAL(clientId, tenantId) {
 
 // ── Auth ────────────────────────────────────────────────────────────
 
+function showLogin() {
+    document.getElementById('login-overlay').style.display = 'flex';
+}
+
+function closeLogin() {
+    document.getElementById('login-overlay').style.display = 'none';
+}
+
 async function loginMicrosoft() {
     if (!msalInstance) {
-        showLoginError('Microsoft SSO is not configured.');
+        showLoginError('Microsoft SSO is not configured yet. Contact your administrator.');
         return;
     }
     try {
@@ -42,11 +52,7 @@ async function loginMicrosoft() {
 }
 
 async function loginGoogle() {
-    showLoginError('Google Sign-In: Use the Google button when it loads.');
-}
-
-function handleGoogleCallback(response) {
-    authenticateWithServer(response.credential, 'google');
+    showLoginError('Google Sign-In coming soon.');
 }
 
 async function authenticateWithServer(idToken, provider) {
@@ -77,7 +83,9 @@ async function authenticateWithServer(idToken, provider) {
         sessionStorage.setItem('hr411_token', authToken);
         sessionStorage.setItem('hr411_user', JSON.stringify(currentUser));
 
-        showApp();
+        isPublicMode = false;
+        closeLogin();
+        showAuthenticatedUI();
     } catch (err) {
         console.error('Auth error:', err);
         showLoginError('Authentication failed. Please try again.');
@@ -93,9 +101,10 @@ async function logout() {
     } catch (_) {}
     authToken = null;
     currentUser = null;
+    isPublicMode = true;
     sessionStorage.removeItem('hr411_token');
     sessionStorage.removeItem('hr411_user');
-    showLogin();
+    showPublicUI();
 }
 
 async function checkSession() {
@@ -110,6 +119,7 @@ async function checkSession() {
         if (resp.ok) {
             authToken = token;
             currentUser = JSON.parse(user);
+            isPublicMode = false;
             return true;
         }
     } catch (_) {}
@@ -118,16 +128,22 @@ async function checkSession() {
 
 // ── UI State ───────────────────────────────────────────────────────
 
-function showLogin() {
-    document.getElementById('login-overlay').style.display = 'flex';
-    document.getElementById('app').style.display = 'none';
+function showPublicUI() {
+    // Chat is visible, sidebar hidden, sign-in button shown
+    document.getElementById('sidebar').style.display = 'none';
+    document.getElementById('btn-signin').style.display = '';
+    document.getElementById('btn-menu').style.display = 'none';
+    document.getElementById('chat-title').innerHTML = '<span class="header-logo">HR<span class="accent">411</span>.ai</span>';
+    newConversation();
 }
 
-function showApp() {
-    document.getElementById('login-overlay').style.display = 'none';
-    document.getElementById('app').style.display = 'flex';
+function showAuthenticatedUI() {
+    document.getElementById('sidebar').style.display = '';
+    document.getElementById('btn-signin').style.display = 'none';
+    document.getElementById('btn-menu').style.display = '';
     document.getElementById('user-name').textContent = currentUser.name;
-    document.getElementById('user-role').textContent = currentUser.role;
+    document.getElementById('user-role').textContent = currentUser.tenantName;
+    document.getElementById('chat-title').innerHTML = '<span class="header-logo">HR<span class="accent">411</span>.ai</span> <span class="tenant-name">' + escapeHtml(currentUser.tenantName) + '</span>';
     loadConversations();
 }
 
@@ -140,6 +156,7 @@ function showLoginError(msg) {
 // ── Conversations ──────────────────────────────────────────────────
 
 async function loadConversations() {
+    if (isPublicMode) return;
     try {
         const resp = await fetch('/api/conversations', {
             headers: { 'Authorization': `Bearer ${authToken}` },
@@ -180,7 +197,6 @@ async function loadConversation(convId) {
         });
         if (resp.ok) {
             const conv = await resp.json();
-            document.getElementById('chat-title').textContent = conv.title;
             renderMessages(conv.messages || []);
         }
     } catch (err) {
@@ -190,20 +206,39 @@ async function loadConversation(convId) {
 
 function newConversation() {
     currentConvId = null;
-    document.getElementById('chat-title').textContent = 'New conversation';
-    document.getElementById('messages').innerHTML = `
+    const container = document.getElementById('messages');
+
+    const welcomeTitle = isPublicMode
+        ? 'Your AI HR Department'
+        : `Welcome, ${escapeHtml(currentUser.name)}`;
+    const welcomeSub = isPublicMode
+        ? 'Ask any employment law or HR question. Free. No login required.<br><span class="welcome-sub">Sign in to get answers personalized to your company.</span>'
+        : `Personalized HR guidance for <strong>${escapeHtml(currentUser.tenantName)}</strong>`;
+
+    const suggestions = isPublicMode
+        ? [
+            'What employment laws apply to a company with 20 employees?',
+            'Generate an anti-harassment policy for Florida',
+            'What are the FMLA eligibility requirements?',
+            'What policies should be in an employee handbook?',
+        ]
+        : [
+            'What employment laws apply to my company?',
+            'Generate an anti-harassment policy for my state',
+            'How much PTO does our team have scheduled?',
+            'What policies should be in our employee handbook?',
+        ];
+
+    container.innerHTML = `
         <div class="welcome-message">
-            <h2>Welcome to HR<span class="accent">411</span>.ai</h2>
-            <p>Ask me anything about employment law, company policies, or leave management.</p>
+            <h2>${welcomeTitle}</h2>
+            <p>${welcomeSub}</p>
             <div class="suggestion-cards">
-                <button class="suggestion-card" onclick="sendSuggestion(this)">What employment laws apply to my company?</button>
-                <button class="suggestion-card" onclick="sendSuggestion(this)">Generate an anti-harassment policy for my state</button>
-                <button class="suggestion-card" onclick="sendSuggestion(this)">What are the FMLA eligibility requirements?</button>
-                <button class="suggestion-card" onclick="sendSuggestion(this)">What policies should be in our employee handbook?</button>
+                ${suggestions.map(s => `<button class="suggestion-card" onclick="sendSuggestion(this)">${s}</button>`).join('')}
             </div>
         </div>
     `;
-    renderConversationList();
+    if (!isPublicMode) renderConversationList();
 }
 
 // ── Messages ───────────────────────────────────────────────────────
@@ -230,7 +265,6 @@ function createMessageBubble(role, content, agentUsed) {
 
 function appendMessage(role, content, agentUsed) {
     const container = document.getElementById('messages');
-    // Remove welcome message if present
     const welcome = container.querySelector('.welcome-message');
     if (welcome) welcome.remove();
 
@@ -261,10 +295,8 @@ async function sendMessage() {
     autoResize(input);
     updateSendButton();
 
-    // Show user message
     appendMessage('user', text);
 
-    // Create streaming assistant bubble
     const container = document.getElementById('messages');
     const assistantDiv = document.createElement('div');
     assistantDiv.className = 'message message-assistant';
@@ -281,12 +313,14 @@ async function sendMessage() {
     const contentDiv = assistantDiv.querySelector('.message-content');
 
     try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (authToken) {
+            headers['Authorization'] = `Bearer ${authToken}`;
+        }
+
         const resp = await fetch('/api/chat/stream', {
             method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${authToken}`,
-                'Content-Type': 'application/json',
-            },
+            headers,
             body: JSON.stringify({
                 message: text,
                 conversation_id: currentConvId,
@@ -303,7 +337,7 @@ async function sendMessage() {
 
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split('\n');
-            buffer = lines.pop(); // Keep incomplete line
+            buffer = lines.pop();
 
             for (const line of lines) {
                 if (!line.startsWith('data: ')) continue;
@@ -324,6 +358,10 @@ async function sendMessage() {
 
 function handleSSEEvent(data, contentDiv) {
     switch (data.type) {
+        case 'mode':
+            // Server confirms public mode
+            break;
+
         case 'status':
             contentDiv.innerHTML = `<div class="status-indicator">${escapeHtml(data.message)}</div>`;
             break;
@@ -339,23 +377,30 @@ function handleSSEEvent(data, contentDiv) {
             contentDiv.innerHTML = `
                 <div class="tool-indicator">
                     <span class="tool-icon">&#128269;</span>
-                    Using <strong>${escapeHtml(data.tool)}</strong>...
+                    Researching <strong>${escapeHtml(data.tool.replace(/_/g, ' '))}</strong>...
                 </div>
             `;
             break;
 
         case 'tool_result':
-            // Keep showing, will be replaced by next event
             break;
 
         case 'text_delta':
             contentDiv.innerHTML = marked.parse(data.content);
+            // Make CTA sign-in links work
+            contentDiv.querySelectorAll('a[href="javascript:void(0)"]').forEach(a => {
+                a.onclick = (e) => { e.preventDefault(); showLogin(); };
+            });
             scrollToBottom();
             break;
 
         case 'done':
             if (data.answer) {
                 contentDiv.innerHTML = marked.parse(data.answer);
+                // Make CTA sign-in links work
+                contentDiv.querySelectorAll('a[href="javascript:void(0)"]').forEach(a => {
+                    a.onclick = (e) => { e.preventDefault(); showLogin(); };
+                });
                 if (data.sources && data.sources.length) {
                     contentDiv.innerHTML += `
                         <div class="sources">
@@ -422,9 +467,7 @@ function formatDate(isoStr) {
     const now = new Date();
     const diff = now - d;
 
-    if (diff < 86400000) { // Today
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    }
+    if (diff < 86400000) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     if (diff < 172800000) return 'Yesterday';
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
@@ -434,22 +477,11 @@ function formatDate(isoStr) {
 (async function init() {
     // Try to restore session
     if (await checkSession()) {
-        showApp();
+        showAuthenticatedUI();
     } else {
-        showLogin();
+        showPublicUI();
     }
 
-    // Initialize MSAL (config will come from server in production)
-    // For now, check if Azure env vars are set
-    try {
-        const resp = await fetch('/api/health');
-        if (resp.ok) {
-            // Server is running — MSAL init would need client ID
-            // This will be injected by the server in production
-        }
-    } catch (_) {}
-
-    // Auto-resize input
     const input = document.getElementById('message-input');
     if (input) {
         input.addEventListener('input', () => updateSendButton());

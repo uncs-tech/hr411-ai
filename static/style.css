@@ -110,6 +110,27 @@ body {
 
 .btn-login svg { flex-shrink: 0; }
 
+.login-close {
+    position: absolute;
+    top: 16px;
+    right: 20px;
+    background: none;
+    border: none;
+    font-size: 1.5rem;
+    color: var(--hr-gray-400);
+    cursor: pointer;
+}
+.login-close:hover { color: var(--hr-gray-700); }
+
+.login-card { position: relative; }
+
+.login-benefit {
+    color: var(--hr-gray-600);
+    font-size: 0.9rem;
+    line-height: 1.5;
+    margin-bottom: 24px;
+}
+
 .login-error {
     color: var(--hr-red);
     font-size: 0.875rem;
@@ -311,6 +332,31 @@ body {
 }
 
 .btn-menu { display: none; }
+
+.auth-area {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.header-logo {
+    font-family: var(--font-display);
+    font-weight: 700;
+}
+
+.tenant-name {
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--hr-gray-500);
+    margin-left: 8px;
+}
+
+.welcome-sub {
+    color: var(--hr-gray-400);
+    font-size: 0.85rem;
+    margin-top: 4px;
+}
 
 .agent-badge {
     padding: 4px 10px;

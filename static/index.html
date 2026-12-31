@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>HR411 AI</title>
+    <title>HR411.ai — Your AI HR Department</title>
+    <meta name="description" content="Free employment law answers, compliance guidance, and HR policy templates. Powered by AI. No login required.">
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="/static/responsive.css">
     <link rel="manifest" href="/static/manifest.json">
@@ -20,13 +21,15 @@
     <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
-    <!-- Login Overlay -->
-    <div id="login-overlay" class="login-overlay">
+    <!-- Login Modal (hidden by default — shown when user clicks Sign In) -->
+    <div id="login-overlay" class="login-overlay" style="display:none;">
         <div class="login-card">
+            <button class="login-close" onclick="closeLogin()">&times;</button>
             <div class="login-logo">
                 <h1>HR<span class="accent">411</span>.ai</h1>
-                <p class="login-tagline">Your AI HR Department</p>
+                <p class="login-tagline">Connect your company for personalized answers</p>
             </div>
+            <p class="login-benefit">Sign in to get compliance guidance tailored to your state, headcount, and industry. Your AI will know your company.</p>
             <div class="login-buttons">
                 <button id="btn-sso" class="btn btn-primary btn-login" onclick="loginMicrosoft()">
                     <svg width="20" height="20" viewBox="0 0 21 21"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
@@ -42,10 +45,10 @@
         </div>
     </div>
 
-    <!-- Main App -->
-    <div id="app" class="app" style="display:none;">
-        <!-- Sidebar -->
-        <aside id="sidebar" class="sidebar">
+    <!-- Main App — always visible -->
+    <div id="app" class="app">
+        <!-- Sidebar (only for authenticated users) -->
+        <aside id="sidebar" class="sidebar" style="display:none;">
             <div class="sidebar-header">
                 <h2 class="sidebar-title">HR<span class="accent">411</span>.ai</h2>
                 <button id="btn-new-chat" class="btn btn-sm btn-primary" onclick="newConversation()">+ New Chat</button>
@@ -64,21 +67,27 @@
         <main class="chat-main">
             <!-- Header -->
             <header class="chat-header">
-                <button id="btn-menu" class="btn-icon btn-menu" onclick="toggleSidebar()">&#9776;</button>
-                <h3 id="chat-title" class="chat-title">New conversation</h3>
+                <button id="btn-menu" class="btn-icon btn-menu" onclick="toggleSidebar()" style="display:none;">&#9776;</button>
+                <h3 id="chat-title" class="chat-title">
+                    <span class="header-logo">HR<span class="accent">411</span>.ai</span>
+                </h3>
                 <div id="agent-badge" class="agent-badge" style="display:none;"></div>
+                <div id="auth-area" class="auth-area">
+                    <button id="btn-signin" class="btn btn-sm btn-primary" onclick="showLogin()">Connect Your Company</button>
+                </div>
             </header>
 
             <!-- Messages -->
             <div id="messages" class="messages">
                 <div class="welcome-message">
-                    <h2>Welcome to HR<span class="accent">411</span>.ai</h2>
-                    <p>Ask me anything about employment law, company policies, or leave management.</p>
+                    <h2>Your AI HR Department</h2>
+                    <p>Ask any employment law or HR question. Free. No login required.</p>
+                    <p class="welcome-sub">Sign in to get answers personalized to your company, state, and headcount.</p>
                     <div class="suggestion-cards">
-                        <button class="suggestion-card" onclick="sendSuggestion(this)">What employment laws apply to my company?</button>
-                        <button class="suggestion-card" onclick="sendSuggestion(this)">Generate an anti-harassment policy for my state</button>
+                        <button class="suggestion-card" onclick="sendSuggestion(this)">What employment laws apply to a company with 20 employees?</button>
+                        <button class="suggestion-card" onclick="sendSuggestion(this)">Generate an anti-harassment policy for Florida</button>
                         <button class="suggestion-card" onclick="sendSuggestion(this)">What are the FMLA eligibility requirements?</button>
-                        <button class="suggestion-card" onclick="sendSuggestion(this)">What policies should be in our employee handbook?</button>
+                        <button class="suggestion-card" onclick="sendSuggestion(this)">What policies should be in an employee handbook?</button>
                     </div>
                 </div>
             </div>
